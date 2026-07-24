@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>洗濯機 サイクル 終了 リマインダー タイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .countdown-display { font-variant-numeric: tabular-nums; }
+  @keyframes spin-drum { 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
+  .drum-spin { animation: spin-drum 2s linear infinite; display: inline-block; }
+  @keyframes shake {
+    0%,100%{transform:translateX(0)} 20%{transform:translateX(-5px)} 40%{transform:translateX(5px)} 60%{transform:translateX(-3px)} 80%{transform:translateX(3px)}
+  }
+  .shake { animation: shake 0.5s ease-in-out 4; }
+  .warn-red { background: linear-gradient(135deg, #7f1d1d, #450a0a); border-color: #dc2626 !important; }
+</style>
+</head>
+<body class="bg-cyan-950 text-white min-h-screen">
+<div class="max-w-lg mx-auto px-4 py-8">
+  <h1 class="text-2xl font-bold text-center mb-1 text-cyan-300">🫧 洗濯機タイマー</h1>
+  <p class="text-center text-cyan-400 text-sm mb-6">洗濯が終わったら通知します</p>
+
+  <!-- プリセット -->
+  <div class="grid grid-cols-2 gap-3 mb-5">
+    <button class="preset-btn bg-cyan-900 border-2 border-cyan-700 hover:border-cyan-400 hover:bg-cyan-800 rounded-xl p-4 text-left transition"
+      data-m="35" data-s="0" onclick="selectPreset(this,35,0)" aria-label="標準洗濯35分">
+      <div class="text-xl font-bold text-white">35分</div>
+      <div class="text-cyan-300 text-sm">👕 標準洗濯</div>
+      <div class="text-cyan-500 text-xs mt-0.5">通常コース</div>
+    </button>
+    <button class="preset-btn bg-cyan-900 border-2 border-cyan-700 hover:border-cyan-400 hover:bg-cyan-800 rounded-xl p-4 text-left transition"
+      data-m="55" data-s="0" onclick="selectPreset(this,55,0)" aria-label="念入り洗濯55分">
+      <div class="text-xl font-bold text-white">55分</div>
+      <div class="text-cyan-300 text-sm">🧺 念入り洗濯</div>
+      <div class="text-cyan-500 text-xs mt-0.5">しっかり洗いコース</div>
+    </button>
+    <button class="preset-btn bg-cyan-900 border-2 border-cyan-700 hover:border-cyan-400 hover:bg-cyan-800 rounded-xl p-4 text-left transition"
+      data-m="60" data-s="0" onclick="selectPreset(this,60,0)" aria-label="乾燥機60分">
+      <div class="text-xl font-bold text-white">60分</div>
+      <div class="text-cyan-300 text-sm">🌬️ 乾燥機</div>
+      <div class="text-cyan-500 text-xs mt-0.5">コインランドリー等</div>
+    </button>
+    <button class="preset-btn bg-cyan-900 border-2 border-cyan-700 hover:border-cyan-400 hover:bg-cyan-800 rounded-xl p-4 text-left transition"
+      data-m="120" data-s="0" onclick="selectPreset(this,120,0)" aria-label="ドラム式洗濯乾燥120分">
+      <div class="text-xl font-bold text-white">120分</div>
+      <div class="text-cyan-300 text-sm">🥁 ドラム式洗乾</div>
+      <div class="text-cyan-500 text-xs mt-0.5">洗濯〜乾燥まで</div>
+    </button>
+  </div>
+
+  <!-- カスタム時間 -->
+  <div class="bg-cyan-900 bg-opacity-50 rounded-xl p-4 mb-5">
+    <h2 class="text-sm text-cyan-300 mb-2">カスタム時間設定</h2>
+    <div class="flex items-center gap-3">
+      <label class="text-xs text-cyan-400" for="c-min">分</label>
+      <input type="number" id="c-min" min="0" max="999" value="0" class="w-20 bg-cyan-800 border border-cyan-600 rounded-lg px-2 py-2 text-center text-white focus:outline-none focus:border-cyan-400">
+      <label class="text-xs text-cyan-400" for="c-sec">秒</label>
+      <input type="number" id="c-sec" min="0" max="59" value="0" class="w-20 bg-cyan-800 border border-cyan-600 rounded-lg px-2 py-2 text-center text-white focus:outline-none focus:border-cyan-400">
+      <button onclick="applyCustom()" class="bg-cyan-700 hover:bg-cyan-600 px-4 py-2 rounded-lg text-sm transition">設定</button>
+    </div>
+  </div>
+
+  <!-- タイマー表示 -->
+  <div id="timer-card" class="bg-cyan-900 bg-opacity-40 border-2 border-cyan-700 rounded-2xl p-6 mb-5 text-center transition-all">
+    <div class="mb-3">
+      <span class="drum-spin text-4xl" id="drum-icon" aria-hidden="true">🌊</span>
+    </div>
+    <div class="countdown-display text-7xl font-mono font-bold text-white mb-2" id="timer-display" aria-live="polite">35:00</div>
+    <div class="w-full bg-cyan-900 rounded-full h-3 mb-3">
+      <div id="progress-fill" class="bg-cyan-400 h-3 rounded-full transition-all" style="width:100%"></div>
+    </div>
+    <div class="text-cyan-300 text-sm" id="status-text">準備完了 — タイマーをスタートしてください</div>
+  </div>
+
+  <!-- 操作 -->
+  <div class="flex gap-3 justify-center mb-6">
+    <button onclick="startTimer()" id="btn-start" class="bg-cyan-500 hover:bg-cyan-400 text-white font-bold py-3 px-8 rounded-full text-lg transition" aria-label="タイマーを開始">
+      ▶ スタート
+    </button>
+    <button onclick="pauseTimer()" id="btn-pause" class="hidden bg-yellow-600 hover:bg-yellow-500 font-bold py-3 px-6 rounded-full text-lg transition" aria-label="一時停止">
+      ⏸
+    </button>
+    <button onclick="resetTimer()" class="bg-gray-700 hover:bg-gray-600 font-bold py-3 px-6 rounded-full text-lg transition" aria-label="リセット">
+      ↩
+    </button>
+  </div>
+
+  <!-- 次の作業チェックリスト -->
+  <div class="bg-cyan-900 bg-opacity-40 rounded-xl p-4">
+    <h2 class="text-sm font-semibold text-cyan-300 mb-3">📋 洗濯後の作業チェックリスト</h2>
+    <div id="checklist" class="space-y-2"></div>
+    <button onclick="resetChecklist()" class="mt-3 text-xs text-cyan-500 hover:text-cyan-300 transition">リセット</button>
+  </div>
+</div>
+
+<script>
+const CHECKLIST = [
+  '🧴 柔軟剤の追加・確認',
+  '🌬️ 乾燥機へ移動（またはピンチハンガーへ）',
+  '👕 衣類の仕分け・ハンガーかけ',
+  '👟 洗濯槽のフタを開けて乾燥（カビ防止）',
+  '🧹 フィルターのゴミを取り除く',
+  '📦 洗濯カゴを元の場所へ戻す',
+];
+
+let selectedMinutes = 35;
+let selectedSeconds = 0;
+let remainingSeconds = 35 * 60;
+let totalSeconds = 35 * 60;
+let timer = null;
+let isRunning = false;
+let audioCtx = null;
+
+function selectPreset(btn, m, s) {
+  if (isRunning) return;
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    b.classList.remove('border-cyan-400','bg-cyan-800');
+    b.classList.add('border-cyan-700','bg-cyan-900');
+  });
+  btn.classList.add('border-cyan-400','bg-cyan-800');
+  btn.classList.remove('border-cyan-700','bg-cyan-900');
+  setTime(m, s);
+}
+
+function applyCustom() {
+  if (isRunning) return;
+  const m = parseInt(document.getElementById('c-min').value) || 0;
+  const s = parseInt(document.getElementById('c-sec').value) || 0;
+  if (m === 0 && s === 0) return;
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    b.classList.remove('border-cyan-400','bg-cyan-800');
+    b.classList.add('border-cyan-700','bg-cyan-900');
+  });
+  setTime(m, s);
+}
+
+function setTime(m, s) {
+  selectedMinutes = m;
+  selectedSeconds = s;
+  remainingSeconds = m * 60 + s;
+  totalSeconds = m * 60 + s;
+  updateDisplay();
+  resetWarning();
+  document.getElementById('status-text').textContent = '準備完了 — タイマーをスタートしてください';
+}
+
+function updateDisplay() {
+  const m = Math.floor(remainingSeconds / 60);
+  const s = remainingSeconds % 60;
+  document.getElementById('timer-display').textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  const pct = totalSeconds > 0 ? (remainingSeconds / totalSeconds) * 100 : 0;
+  document.getElementById('progress-fill').style.width = pct + '%';
+}
+
+function resetWarning() {
+  const card = document.getElementById('timer-card');
+  card.classList.remove('warn-red');
+  card.classList.remove('shake');
+  document.getElementById('progress-fill').classList.remove('bg-red-400','bg-yellow-400');
+  document.getElementById('progress-fill').classList.add('bg-cyan-400');
+}
+
+function startTimer() {
+  if (isRunning || remainingSeconds <= 0) return;
+  isRunning = true;
+  document.getElementById('btn-start').classList.add('hidden');
+  document.getElementById('btn-pause').classList.remove('hidden');
+  document.getElementById('status-text').textContent = '洗濯中... 🫧';
+  document.getElementById('drum-icon').textContent = '🌀';
+
+  timer = setInterval(() => {
+    remainingSeconds--;
+    updateDisplay();
+
+    // Warning states
+    if (remainingSeconds === 120) {
+      document.getElementById('progress-fill').classList.remove('bg-cyan-400');
+      document.getElementById('progress-fill').classList.add('bg-yellow-400');
+      document.getElementById('status-text').textContent = '⚠️ 残り2分！';
+    }
+    if (remainingSeconds === 60) {
+      document.getElementById('progress-fill').classList.remove('bg-yellow-400');
+      document.getElementById('progress-fill').classList.add('bg-red-400');
+      document.getElementById('timer-card').classList.add('warn-red');
+      document.getElementById('status-text').textContent = '🔴 残り1分！';
+    }
+
+    if (remainingSeconds <= 0) {
+      clearInterval(timer);
+      isRunning = false;
+      alarmEnd();
+    }
+  }, 1000);
+}
+
+function pauseTimer() {
+  if (!isRunning) return;
+  clearInterval(timer);
+  isRunning = false;
+  document.getElementById('btn-start').classList.remove('hidden');
+  document.getElementById('btn-pause').classList.add('hidden');
+  document.getElementById('status-text').textContent = '一時停止中';
+}
+
+function resetTimer() {
+  clearInterval(timer);
+  isRunning = false;
+  remainingSeconds = selectedMinutes * 60 + selectedSeconds;
+  totalSeconds = remainingSeconds;
+  updateDisplay();
+  resetWarning();
+  document.getElementById('btn-start').classList.remove('hidden');
+  document.getElementById('btn-pause').classList.add('hidden');
+  document.getElementById('status-text').textContent = '準備完了 — タイマーをスタートしてください';
+  document.getElementById('drum-icon').textContent = '🌊';
+}
+
+function alarmEnd() {
+  document.getElementById('status-text').textContent = '✅ 洗濯が完了しました！';
+  document.getElementById('drum-icon').textContent = '✨';
+  const card = document.getElementById('timer-card');
+  card.classList.add('shake');
+  document.getElementById('btn-start').classList.remove('hidden');
+  document.getElementById('btn-pause').classList.add('hidden');
+  playAlarm();
+}
+
+function playAlarm() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const pattern = [880, 660, 880, 660, 880];
+    pattern.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'square';
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime + i * 0.3);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + i * 0.3 + 0.25);
+      osc.start(audioCtx.currentTime + i * 0.3);
+      osc.stop(audioCtx.currentTime + i * 0.3 + 0.25);
+    });
+  } catch(e) {}
+}
+
+function initChecklist() {
+  const saved = JSON.parse(localStorage.getItem('laundry-checklist') || '{}');
+  const container = document.getElementById('checklist');
+  container.innerHTML = CHECKLIST.map((item, i) => `
+    <label class="flex items-center gap-3 cursor-pointer text-sm text-cyan-100 hover:text-white transition" aria-label="${item}">
+      <input type="checkbox" class="w-4 h-4 rounded accent-cyan-400 check-item" data-idx="${i}" ${saved[i] ? 'checked' : ''} onchange="saveChecklist()">
+      <span class="${saved[i] ? 'line-through text-cyan-500' : ''}" id="cl-${i}">${item}</span>
+    </label>
+  `).join('');
+}
+
+function saveChecklist() {
+  const saved = {};
+  document.querySelectorAll('.check-item').forEach(cb => {
+    saved[cb.dataset.idx] = cb.checked;
+    const span = document.getElementById('cl-' + cb.dataset.idx);
+    if (cb.checked) { span.classList.add('line-through','text-cyan-500'); }
+    else { span.classList.remove('line-through','text-cyan-500'); }
+  });
+  localStorage.setItem('laundry-checklist', JSON.stringify(saved));
+}
+
+function resetChecklist() {
+  localStorage.removeItem('laundry-checklist');
+  initChecklist();
+}
+
+initChecklist();
+updateDisplay();
+</script>
+</body>
+</html>
